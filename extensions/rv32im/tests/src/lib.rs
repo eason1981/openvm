@@ -132,6 +132,30 @@ mod tests {
         Ok(())
     }
 
+    // extensions/rv32im/tests/programs/examples/fibonacci.rs
+    #[test_case("fibonacci", 1)]
+    fn test_fib_full(example_name: &str, min_segments: usize) -> Result<()> {
+        let config = test_rv32im_config();
+        let elf = build_example_program_at_path(get_programs_dir!(), example_name, &config)?;
+        /*
+            let elf = build_example_program_at_path_with_features(
+                get_programs_dir!(),
+                example_name,
+                ["std"],
+                &config,
+            )?;
+        */
+        let exe = VmExe::from_elf(
+            elf,
+            Transpiler::<F>::default()
+                .with_extension(Rv32ITranspilerExtension)
+                .with_extension(Rv32IoTranspilerExtension)
+                .with_extension(Rv32MTranspilerExtension),
+        )?;
+        air_test_with_min_segments(Rv32ImBuilder, config, exe, vec![], min_segments);
+        Ok(())
+    }
+
     #[test]
     fn test_read_vec() -> Result<()> {
         let config = test_rv32im_config();

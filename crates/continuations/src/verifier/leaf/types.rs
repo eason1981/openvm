@@ -41,6 +41,8 @@ assert_impl_all!(UserPublicValuesRootProof<BabyBear>: Serialize, DeserializeOwne
 
 impl<SC: StarkGenericConfig> LeafVmVerifierInput<SC> {
     pub fn chunk_continuation_vm_proof(proof: &ContinuationVmProof<SC>, chunk: usize) -> Vec<Self> {
+        todo!()
+        /*
         let ContinuationVmProof {
             per_segment,
             user_public_values,
@@ -55,6 +57,7 @@ impl<SC: StarkGenericConfig> LeafVmVerifierInput<SC> {
         ret.last_mut().unwrap().public_values_root_proof =
             Some(UserPublicValuesRootProof::extract(user_public_values));
         ret
+        */
     }
 }
 
