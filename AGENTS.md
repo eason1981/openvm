@@ -1,181 +1,123 @@
 # AGENTS.md
 
-## Agent Quickstart (Read First)
+## Quick Reference
 
-- Prefer targeted commands (`-p <crate>` or `cd <crate-dir>`) over workspace-wide runs; full workspace builds/tests are slow.
-- Use the CI-like build profile: `cargo build --profile fast -p <crate>` (note: `--cargo-profile` is a **nextest** flag, not a Cargo build flag).
-- Formatting requires nightly rustfmt: `cargo +nightly fmt --all` (stable `cargo fmt` will fail due to unstable options in `rustfmt.toml`).
-- Run tests with nextest when available: `cargo nextest run --cargo-profile=fast -p <crate>`; fallback: `cargo test -p <crate>`.
-- Speed knobs for local runs: `OPENVM_FAST_TEST=1` and `OPENVM_SKIP_DEBUG=1` (see below).
+- **Build:** `cargo build --profile fast -p <crate>`
+- **Test:** `cargo nextest run --cargo-profile=fast -p <crate>`
+- **Single test:** `cargo nextest run --cargo-profile=fast -p <crate> -- test_name`
+- **Format:** `cargo +nightly fmt --all`
+- **Lint:** `cargo clippy -p openvm-circuit --all-targets --tests -- -D warnings`
 
-## Project Overview
-
-OpenVM is a modular zkVM (zero-knowledge virtual machine) framework built on STARK proofs. It features a no-CPU architecture where all functionality (including RISC-V support) is implemented via composable extensions. The proof system is built on top of Plonky3 and the [stark-backend](https://github.com/openvm-org/stark-backend).
-
-## Build & Development Commands
+## Build & Test Commands
 
 ### Rust Toolchain
-
-- Rust 1.90.0 (stable), specified in `rust-toolchain.toml`
-- Nightly is only needed for:
-  - `rustfmt` (unstable formatting options)
-  - guest program compilation / some integration tests (requires `rust-src`, pinned nightly: `nightly-2025-08-02`)
+- Stable: Rust 1.90.0 (in `rust-toolchain.toml`)
+- Nightly only for formatting & guest programs: `nightly-2025-08-02` (with `rust-src` component)
 
 ### Building
-
 ```bash
-cargo build -p <crate>                          # debug build (targeted)
-cargo build --profile fast -p <crate>           # optimized dev build (opt-level=1, incremental, good for testing)
-cargo build --release -p <crate>                # release build
+cargo build -p <crate>                          # debug
+cargo build --profile fast -p <crate>           # optimized dev (opt-level=1)
+cargo build --release -p <crate>                # release
 ```
-
-### Formatting & Linting
-
-```bash
-cargo +nightly fmt --all                    # format (nightly required for unstable options)
-cargo +nightly fmt --all -- --check         # check formatting
-cargo clippy -p openvm-circuit --all-targets --tests -- -D warnings   # lint (targeted)
-cargo clippy --workspace --all-targets --tests -- -D warnings         # lint (slower)
-cargo shear                                 # check for unused dependencies (install via: cargo install cargo-shear)
-```
-
-Formatting uses unstable options: `group_imports = "StdExternalCrate"`, `imports_granularity = "Crate"`. Configure IDE with `rust-analyzer.rustfmt.extraArgs: ["+nightly"]`.
 
 ### Testing
-
-Tests use [cargo-nextest](https://nexte.st/). The `fast` cargo profile is used in CI for test runs (optimized dev build).
-Install with `cargo install cargo-nextest`.
-Note: in nextest, `--cargo-profile` selects the Cargo build profile; `--profile` selects the nextest runner profile (e.g. `heavy`).
-
-**Do not** run all workspace tests at once unless doing a final integration test. Build and test only specific crates during development.
+Tests use [cargo-nextest](https://nexte.st/). Install with `cargo install cargo-nextest`.
 
 ```bash
-# Run tests for a specific crate (most common pattern)
-cargo nextest run --cargo-profile=fast -p openvm-circuit       # VM crate tests
-cargo nextest run --cargo-profile=fast -p openvm-rv32im-circuit # extension circuit tests
+# Run tests for specific crate
+cargo nextest run --cargo-profile=fast -p openvm-circuit
 
-# If nextest isn't installed, fall back to cargo test
-cargo test -p openvm-circuit
-
-# Run a single test by name
+# Single test
 cargo nextest run --cargo-profile=fast -p openvm-circuit -- test_name
 
-# Run tests in a working directory (as CI does)
-cd extensions/rv32im/circuit && cargo nextest run --cargo-profile=fast
-
-# Integration tests for extensions (requires nightly rust-src for guest program compilation)
+# Integration tests (requires nightly rust-src)
 rustup component add rust-src --toolchain nightly-2025-08-02
 cd extensions/rv32im/tests && cargo nextest run --cargo-profile=fast --profile=heavy
 
-# Run with parallelism (used in CI)
-cargo nextest run --cargo-profile=fast --features parallel
+# Fallback if nextest not installed
+cargo test -p openvm-circuit
 ```
 
-### Environment Variables for Tests
+### Environment Variables
+- `OPENVM_FAST_TEST=1`: Reduces test sizes
+- `OPENVM_SKIP_DEBUG=1`: Skips debug constraint checking (faster)
 
-- `OPENVM_FAST_TEST=1`: CI sets this; may reduce test sizes
-- `OPENVM_SKIP_DEBUG=1`: Skips debug-mode constraint checking in `air_test` (faster CI runs)
+## Code Style Guidelines
 
-### Nextest Profiles
-
-- Default profile: standard parallel execution
-- `heavy` profile: `--test-threads=2`, used for integration tests that are memory-intensive
-
-## Architecture
-
-### Key Crate Hierarchy
-
-- `crates/vm` (`openvm-circuit`): VM circuit framework, system chips, trait definitions
-- `crates/sdk` (`openvm-sdk`): Developer SDK, proof aggregation, on-chain verifier generation
-- `crates/cli` (`cargo-openvm`): CLI for compile/execute/prove
-- `crates/toolchain/`: Transpiler, instructions, platform runtime, build tools
-- `crates/circuits/primitives`: Primitive chips/sub-chips reusable across circuits
-- `crates/circuits/mod-builder`: Modular arithmetic circuit builder
-- `crates/continuations`: Aggregation programs for multi-segment proving
-
-The main VM crate with architecture traits and system implementation is `openvm-circuit` in `crates/vm/`.
-See `docs/repo/layout.md` for full crate layout of the project.
-
-### Core Concepts
-
-The VM has **no CPU**. All instruction handling (including base RISC-V) is provided by **extensions**. Each extension has up to four components:
-
-| Component    | Purpose                                                       | Example path                    |
-| ------------ | ------------------------------------------------------------- | ------------------------------- |
-| `circuit`    | AIR constraints + chips for proving                           | `extensions/rv32im/circuit/`    |
-| `transpiler` | Converts RISC-V ELF instructions to OpenVM instructions       | `extensions/rv32im/transpiler/` |
-| `guest`      | Rust library with intrinsics for guest programs               | `extensions/rv32im/guest/`      |
-| `tests`      | Integration tests with guest programs in `programs/examples/` | `extensions/rv32im/tests/`      |
-
-### Extension Framework (Three Traits)
-
-Each extension implements three traits, each independent and for a different phase:
-
-1. **`VmExecutionExtension`** - registers executors for new opcodes (runtime execution)
-2. **`VmCircuitExtension`** - registers AIRs (constraint system, determines verifying key)
-3. **`VmProverExtension`** - registers chips for trace generation (can vary by prover backend: CPU vs GPU)
-
-Extensions are composed into a `VmConfig` using the `#[derive(VmConfig)]` macro:
+### Import Organization
+Follow `rustfmt.toml` (`imports_granularity = "Crate"`, `group_imports = "StdExternalCrate"`):
 
 ```rust
-#[derive(VmConfig)]
-pub struct MyConfig {
-    #[config]
-    pub rv32im: Rv32ImConfig,  // existing config (implements VmConfig)
-    #[extension]
-    pub my_ext: MyExtension,   // new extension
+// std first
+use std::{borrow::Borrow, collections::HashMap, sync::Arc};
+// external (alphabetical)
+use openvm_circuit::arch::*;
+use openvm_instructions::riscv::*;
+// local
+use crate::{arch::MemoryConfig, system::memory::online::GuestMemory};
+```
+
+### Naming Conventions
+- **Structs:** PascalCase (`VmExecutor`, `MemoryController`)
+- **Functions:** snake_case (`execute_from_state`)
+- **Constants:** SCREAMING_SNAKE_CASE (`RV32_CELL_BITS`)
+- **Generic params:** `F` (field), `SC` (StarkGenericConfig), `AB` (AirBuilder), `const N: usize`
+- **Prefixes:** `Rv32*` (RISC-V), `Poseidon2*` (hash), `Memory*` (memory)
+
+### Error Handling
+- `eyre::Result<T>` for application code
+- `thiserror::Error` for library error types
+- Pattern: `some_operation().context("Failed to do operation")?`
+
+### Attributes
+- Feature gating: `#[cfg(feature = "cuda")]`, `#[cfg(any(test, feature = "test-utils"))]`
+- Derives: `#[derive(Clone, Debug, Default)]`, `#[derive(Chip)]`, `#[derive(Getters, MutGetters)]`
+- Hot paths: `#[inline(always)]`
+
+### Field Initialization
+Use `derive_new::new` for simple structs:
+```rust
+#[derive(Clone, Debug, derive_new::new)]
+pub struct FooBar { pub bus: Bus, pub offset: usize }
+```
+Builder pattern for config: `with_public_values()`, `with_max_segment_len()`
+
+### Testing Patterns
+```rust
+#[test]
+fn test_example() -> Result<()> {
+    let config = test_rv32im_config();
+    let elf = build_example_program_at_path(get_programs_dir!(), "program_name")?;
+    let exe = VmExe::from_elf(elf, transpiler)?;
+    air_test(Rv32ImBuilder, config, exe);
+    Ok(())
 }
 ```
 
-### Chip Architecture (Adapter + Core pattern)
+## Architecture
 
-Most chips follow the adapter/core split via the integration API:
+### Key Crates
+- `crates/vm` (`openvm-circuit`): VM framework, system chips
+- `crates/sdk` (`openvm-sdk`): SDK, proof aggregation
+- `crates/cli` (`cargo-openvm`): CLI for compile/execute/prove
 
-- **AdapterAir** handles system interactions (memory bus, execution bus, program bus)
-- **CoreAir** implements instruction-specific arithmetic constraints
-- Combined via `VmAirWrapper<AdapterAir, CoreAir>` and `VmChipWrapper<F, Filler>`
+### Extension Pattern
+Each extension has 4 components: `circuit`, `transpiler`, `guest`, `tests`. Implements three traits:
+1. `VmExecutionExtension` - runtime executors
+2. `VmCircuitExtension` - AIR constraints
+3. `VmProverExtension` - trace generation
 
-Naming convention: `FooExecutor`, `FooFiller`, `FooCoreAir` for a chip named `Foo`.
+### Chip Architecture
+Adapter + Core pattern: `AdapterAir` (system interactions) + `CoreAir` (arithmetic). Combined via `VmAirWrapper<AdapterAir, CoreAir>`.
 
 ### Three Execution Modes
-
-1. **Pure execution** (`Executor<F>`): Runs program, returns final state. Uses precomputed function pointers.
-2. **Metered execution** (`MeteredExecutor<F>`): Tracks per-chip trace heights for segmentation.
-3. **Preflight execution** (`PreflightExecutor<F, RA>`): Generates execution records for trace generation.
+1. `Executor<F>` - pure execution, returns final state
+2. `MeteredExecutor<F>` - tracks per-chip trace heights
+3. `PreflightExecutor<F, RA>` - generates execution records
 
 ### Guest Programs
-
-Guest programs (run inside the VM) use `#![no_main]` / `#![no_std]` with `openvm::entry!(main)`:
-
-```rust
-#![cfg_attr(not(feature = "std"), no_main)]
-#![cfg_attr(not(feature = "std"), no_std)]
-openvm::entry!(main);
-pub fn main() { /* ... */ }
-```
-
-Guest programs are compiled to RISC-V ELF, then transpiled to OpenVM instructions. They live in `programs/examples/` within test crates.
-
-### Integration Test Pattern
-
-```rust
-let elf = build_example_program_at_path(get_programs_dir!(), "program_name")?;
-let exe = VmExe::from_elf(elf, Transpiler::<F>::default()
-    .with_extension(Rv32ITranspilerExtension)
-    .with_extension(Rv32MTranspilerExtension)
-    .with_extension(Rv32IoTranspilerExtension))?;
-let config = Rv32ImConfig::default();
-air_test(Rv32ImCpuBuilder, config, exe);
-```
-
-### Proof Field
-
-The primary field is **BabyBear** (31-bit prime field from Plonky3). Final on-chain verification uses BN254 via Halo2.
-
-### Versioning
-
-OpenVM uses semver naming but with ZK-specific semantics: patch versions preserve verifying key (`MultiStarkVerifyingKey`) compatibility. See `VERSIONING.md`.
+Use `#![no_main]` / `#![no_std]` with `openvm::entry!(main)`. Compiled to RISC-V ELF, then transpiled.
 
 ## CUDA/GPU Support
-
-CUDA is behind the `cuda` feature flag, disabled by default. Feature-gate non-CUDA-compatible code with `#[cfg(not(feature = "cuda"))]`. GPU prover extensions implement `VmProverExtension` separately (e.g., `Rv32ImGpuProverExt`).
+Behind `cuda` feature flag. Use `#[cfg(not(feature = "cuda"))]` for non-CUDA code.
