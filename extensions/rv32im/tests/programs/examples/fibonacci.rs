@@ -4,7 +4,9 @@
 openvm::entry!(main);
 
 pub fn main() {
-    let n = core::hint::black_box(1 << 10);
+    let n = core::hint::black_box(1_000_000);
+    // let n = core::hint::black_box(2_000_000);
+    // let n = core::hint::black_box(4_000_000);
     let mut a: u32 = 0;
     let mut b: u32 = 1;
     for _ in 1..n {
